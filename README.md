@@ -8,6 +8,8 @@ payloads.
 
 - `nifToBif`: NIF text to BIF bytes
 - `bifToNif`: BIF bytes to canonical NIF text
+- `nifkit/markup`: XML and TSX export from NIF text, BIF bytes, or edited trees
+- `nifkit/json_export`: JSON output from NIF JSON trees
 - `validateBif`: BIF validation without semantic interpretation
 - caller-supplied `CodecLimits` and structured `NifKitError` failures for untrusted input
 - C ABI compatibility layer for C-compatible consumers
@@ -69,9 +71,14 @@ The optional line-based syntax is not enabled: top-level atoms keep their
 existing meaning, independent of line breaks. Use core parenthesized syntax
 for exchange with NIFKit.
 
-BIF decoding renders token-kind-aware canonical NIF. For example, a BIF
-identifier containing `.` is printed with an escaped dot so that it remains an
-identifier when parsed again, rather than accidentally becoming a symbol.
+BIF decoding renders token-kind-aware canonical NIF. A BIF identifier
+containing `.` is printed with `\2E` so it parses as an identifier again.
+
+Pass the module name as `moduleSuffix` when converting text that uses
+abbreviated global symbols. For `sample.nif` or `sample.s.nif`,
+`nifToBif("(defs :foo.0. foo.0.)", moduleSuffix = "sample")` stores both names
+as `foo.0.sample`. The byte-only API raises `nkeMalformedInput` for an abbreviated
+symbol without module context. C ABI callers can pass fully qualified names.
 
 `nifkit` is not a NIF interpreter, compiler frontend/backend, VM, optimizer, or
 dialect normalizer. It does not decide whether callers should use `.s.nif`,
@@ -81,6 +88,33 @@ correct NIF dialect or compiler stage for their semantic use case.
 RocheDB can use nifkit for NIF/BIF payload conversion, but nifkit itself is
 general-purpose and does not know about RocheDB rings, placement, or storage
 metadata.
+
+## XML and TSX export
+
+```nim
+import nifkit/markup
+
+let source = """(.lang "html") (article (kv (id) "intro") (h1 "Hello"))"""
+echo nifToXml(source)  # <article id="intro"><h1>Hello</h1></article>
+echo nifToTsx(source)  # <article id={"intro"}><h1>{"Hello"}</h1></article>
+```
+
+`bifToXml` and `bifToTsx` take BIF bytes. Use `renderXml` or `renderTsx` to
+export a `NifDocument` after editing. TSX output is a JSX expression suitable
+for a variable initializer or a component's return value. See the
+[markup mapping](docs/document-api.md#markup-export) for supported nodes.
+
+Use `nifToTsxModule(source)` to generate a component with
+[JavaScript imports declared in NIF](docs/document-api.md#javascript-imports-in-tsx).
+A namespace import named `nim` can bring in functions built with `nim js`.
+See [TSX project imports](docs/document-api.md#tsx-project-imports) for
+file-relative Nim and NIF source references.
+
+## JSON export
+
+`nifkit/json_export` provides `nifToJson`, `bifToJson`, and `renderJson` for
+the NIF JSON dialect. It maps `oconstr`, `kv`, `aconstr`, booleans, null,
+and scalar atoms to JSON values.
 
 ## Acknowledgements
 
@@ -99,6 +133,9 @@ nimble verify
 
 `nimble matrixDemo` runs representative NIF shapes through the codec:
 directives, comments, escaped strings, symbols, nested tags, and line-info.
+
+Run `nimble testInterop` with Nimony's `niftools` on `PATH` to test conversion
+in both directions. Set `NIFTOOLS` when using an executable at a specific path.
 
 Clang is the recommended C ABI verification compiler. GCC is also supported for
 Linux compatibility; replace `clang` with `gcc` in the contract build command.

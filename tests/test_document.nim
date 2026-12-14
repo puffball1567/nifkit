@@ -13,6 +13,19 @@ template expectKind(expected: NifKitErrorKind; body: untyped) =
     check caught
 
 suite "editable NIF/BIF documents":
+  test "parses abbreviated symbols and escaped identifiers with module context":
+    let source = r"(root :foo.0. field\2Ename foo.0.)"
+    validateNif(source, moduleSuffix = "sample")
+    expectKind(nkeMalformedInput): validateNif(source)
+    let document = parseNif(source, moduleSuffix = "sample")
+    check document[0][0].kind == nfSymbolDef
+    check document[0][0].text == "foo.0.sample"
+    check document[0][1].kind == nfIdentifier
+    check document[0][1].text == "field.name"
+    check document[0][2].kind == nfSymbol
+    check document[0][2].text == "foo.0.sample"
+    check document.renderBif() == nifToBif(source, moduleSuffix = "sample")
+
   test "both formats expose every node kind without a typed data profile":
     let source = "(.nif27)\n(record . 'A' \"bytes\\00\\FF\" -9223372036854775808 18446744073709551615u -0.0 thing.0.mod :thing.1.mod name)"
     let text = parseNif(source)

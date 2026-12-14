@@ -29,6 +29,10 @@ not re-export the new node operations, preserving its existing namespace.
 The existing `parseBif` still returns `BifDocument`, the low-level token/pool
 representation. `parseBifTree` is the new editable-tree entry point.
 
+For text from `sample.nif` or `sample.s.nif`, pass `moduleSuffix = "sample"` to
+`parseNif` or `validateNif` when the source uses abbreviated global symbols such
+as `foo.0.`. The parsed symbol name is `foo.0.sample`.
+
 ## Node access
 
 `document.len` is the number of roots; `document[index]` returns a root handle.
@@ -124,6 +128,158 @@ Some BIF values cannot be faithfully expressed in core NIF text: non-finite
 IEEE-754 floats and an explicit empty filename beneath an inherited nonempty
 filename. `renderBif` preserves these values. `renderNif` rejects them with a
 structured error rather than silently changing their meaning.
+
+## Markup export
+
+Import `nifkit/markup` for `renderXml(document)` and `renderTsx(document)`.
+`nifToXml` and `nifToTsx` accept NIF text, while `bifToXml` and `bifToTsx`
+accept BIF bytes. All six APIs use the same markup mapping.
+
+- A compound such as `(p "Hello " (em "world"))` supplies an element name and
+  ordered children. Strings, identifiers and character atoms become text.
+  Finite numbers become XML text or numeric JSX expressions.
+- Leading `(kv (name) value)` nodes supply attributes. The name can also be
+  an identifier or a string, as in `(kv "data-id" "example")`. A value can be
+  a text or number atom or the boolean `(true)` or `(false)`. Keep attribute
+  names unique within each element. Names keep their original spelling.
+- Top-level `(.lang "html")`, `(.lang "xml")`, `(.lang "jsx")`, or
+  `(.lang "tsx")` declares the markup language. For `niftools` exchange, put
+  the declaration in its own node before the elements. Nimony's `nif2bif`
+  consumes a leading `.lang` directive with its entire subtree.
+  NIF version, index, vendor, platform, and configuration directives are
+  consumed as metadata. XML requires one element root. TSX uses a JSX
+  fragment for multiple element roots.
+- XML accepts Unicode element and attribute names and the built-in `xml:`
+  attribute prefix. TSX accepts ASCII JSX names, including custom-element
+  names and member element names such as `(UI\2ECard)` for `<UI.Card />`.
+  Define referenced components in the surrounding TSX file. TSX integers must
+  fit JavaScript's safe integer range.
+
+```nim
+import nifkit/[document, markup]
+
+let doc = parseNif("(article (h1 \"Welcome\"))")
+doc[0][0][0].text = "Hello"
+writeFile("article.xml", doc.renderXml())
+writeFile("Article.tsx", "export default function Article() { return (" &
+  doc.renderTsx() & "); }\n")
+```
+
+The exporters encode text and attributes for the target syntax. Invalid
+markup produces a `NifKitError`. The consuming app selects its JSX runtime.
+Tree rendering applies `maxOutputBytes`, `maxStringBytes`, and
+`maxNestingDepth`. Conversion from source bytes also applies the limits of
+the corresponding NIF or BIF parser.
+
+### JavaScript imports in TSX
+
+Use `nifToTsxModule`, `bifToTsxModule`, or `renderTsxModule` for a TSX module.
+In the NIF tree, put import declarations before the component elements inside
+a `tsx` node.
+
+```nif
+(.nif27)
+(.lang "tsx")
+(tsx
+  (import "react" (named Fragment))
+  (import "./Button.js" (default Button))
+  (Fragment (Button "Run")))
+```
+
+This emits `import { Fragment } from "react"` and
+`import Button from "./Button.js"` before the default-exported component.
+Use `(named Export Local)` for an aliased named import, `(namespace Name)`
+for `import * as Name`, or `(import "./style.css")` for a side-effect import.
+Use the NIF escape `\40` for `@` in a scoped specifier such as
+`"\40scope/ui"`.
+The consuming TypeScript build resolves the emitted module specifiers.
+
+Use `(only Button Panel as Card)` to import multiple exports. In a `tsx`
+module, a leading `(setup "...")` writes TypeScript into the component body
+before the JSX return. An `(expr "...")` in a child or attribute writes a
+JSX expression. Code uses standard NIF string escaping and follows the
+TypeScript grammar of the consuming build.
+
+### TSX project imports
+
+`nifkit/tsx_project` provides `planTsxProject(projectRoot, entry)` for a
+file-backed TSX module. It recognizes the `(tsx …)` body, with an optional
+standalone `(.lang "tsx")` header.
+
+```nif
+(.nif27)
+(.lang "tsx")
+(tsx
+  (output "src/views/Home.tsx")
+  (import (nif "../components/Button.nif") (default Button))
+  (import (nim "../logic.nim" (output "src/logic/save.js")) (only handleClick as save))
+  (Button (kv onClick (expr "save"))))
+```
+
+Source references are relative to the template that declares them. Output
+paths are relative to the generated Web project. The resolver reads the
+imported NIF template's own `output` directive. Defaults place generated
+files under `src/` using their project-relative source paths. The result
+contains the rendered TSX by output path and the Nim source/output pairs
+for the build driver. A caller can pass a loader for editing syntax such as
+code fences lowered to ordinary NIF strings.
+
+### Nim logic in generated TSX
+
+Put the implementation in `logic.nim`. `exportc` gives each procedure a
+stable JavaScript name. The `emit` pragma exposes those names as ES module
+exports. Use `cstring` for JavaScript strings at this interface.
+
+```nim
+proc label(name: cstring): cstring {.exportc.} =
+  cstring("Hello, " & $name)
+
+proc handleClick() {.exportc.} =
+  echo "Clicked from Nim"
+
+{.emit: "export { label, handleClick };".}
+```
+
+```sh
+nim js -o:logic.mjs logic.nim
+```
+
+For TypeScript type checking, put the exported signatures in `logic.d.mts`
+next to `logic.mjs`.
+
+```ts
+export function label(name: string): string;
+export function handleClick(): void;
+```
+
+Generate `Page.tsx` alongside those files.
+
+```nim
+import nifkit/markup
+
+let source = """(.nif27)
+(.lang "tsx")
+(tsx
+  (import "./logic.mjs" (namespace nim))
+  (button (kv onClick (.lang "nim" (ref handleClick)))
+    (.lang "nim" (call label "nifkit"))))"""
+writeFile("Page.tsx", nifToTsxModule(source))
+```
+
+`ref` passes the exported function as a value, as required for `onClick`.
+`call` evaluates the function when the component renders and inserts its
+result. Calls accept scalar arguments, including strings, numbers, and
+`(true)` or `(false)`. Put conditional logic, formatting, and other operations
+inside the exported Nim procedures.
+
+The markup exporter defines the meaning of the nested `.lang "nim"` nodes.
+NIF and BIF carry them as a tree. A consumer needs the markup mapping to
+interpret the bindings and generate TSX.
+
+Import the compiled Nim module as `nim` to use those bindings. The module
+exporters also accept an explicit `nimModule` argument for documents that
+supply the module specifier through the API. The app builds `logic.mjs` and
+compiles the generated TSX.
 
 ## Validation and resource limits
 

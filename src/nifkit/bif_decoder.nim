@@ -1,5 +1,6 @@
 ## BIF v5 decoder implemented from the published NIF/BIF specification.
 
+import std/strutils
 import ./[line_info, codec_limits]
 import ./private/bif_tokens
 
@@ -155,8 +156,8 @@ proc appendIdentifier(destination: var string; value: string; limits: CodecLimit
       destination.appendEscapedByte(c, limits)
 
 proc appendSymbolName(destination: var string; value: string; limits: CodecLimits) =
-  let separator = value.find('.')
-  if separator <= 0: fail("invalid BIF symbol")
+  let separator = value.find('.', 1)
+  if separator < 0: fail("invalid BIF symbol")
   for i, c in value:
     if i == separator: destination.boundedAdd('.', limits)
     elif i < separator:
@@ -164,9 +165,10 @@ proc appendSymbolName(destination: var string; value: string; limits: CodecLimit
         destination.boundedAdd(c, limits)
       else:
         destination.appendEscapedByte(c, limits)
-    elif c == '.' or isIdentCharByte(c):
+    elif (c == '.' and i < value.high) or isIdentCharByte(c):
       destination.boundedAdd(c, limits)
     else:
+      # Escape a literal trailing dot so a NIF reader preserves the name.
       destination.appendEscapedByte(c, limits)
 
 proc appendTagName(destination: var string; value: string; limits: CodecLimits) =

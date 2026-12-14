@@ -60,7 +60,7 @@ proc checkTag(value: string) =
     malformed("invalid NIF tag name")
 
 proc checkSymbol(value: string) =
-  if value.find('.') <= 0: malformed("NIF symbol needs a name and a dot separator")
+  if value.find('.', 1) < 0: malformed("NIF symbol needs a name and a dot separator")
 
 proc checkInfo(value: LineInfo) =
   if value.column < 0 or value.column > 1023 or
@@ -376,6 +376,10 @@ proc parseNif*(source: string; limits = defaultCodecLimits()): NifDocument =
   ## Parses NIF directly, without serializing an intermediate BIF payload.
   treeFromTokens(parseNifTokens(source, limits), limits)
 
+proc parseNif*(source, moduleSuffix: string; limits = defaultCodecLimits()): NifDocument =
+  ## Parses NIF and expands abbreviated global symbols with moduleSuffix.
+  treeFromTokens(parseNifTokens(source, moduleSuffix, limits), limits)
+
 proc parseBifTree*(source: string; limits = defaultCodecLimits()): NifDocument =
   ## The existing parseBif API continues to return the low-level BifDocument.
   treeFromTokens(parseBif(source, limits), limits)
@@ -464,3 +468,7 @@ proc validateDocument*(document: NifDocument; limits = defaultCodecLimits()) =
 proc validateNif*(source: string; limits = defaultCodecLimits()) =
   ## Checks NIF syntax and parse budgets without a returned tree or output bytes.
   discard parseNif(source, limits)
+
+proc validateNif*(source, moduleSuffix: string; limits = defaultCodecLimits()) =
+  ## Checks NIF syntax and expands abbreviated global symbols with moduleSuffix.
+  discard parseNif(source, moduleSuffix, limits)
