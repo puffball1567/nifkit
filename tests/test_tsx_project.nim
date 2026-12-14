@@ -34,6 +34,43 @@ suite "file-aware TSX conversion":
     let moved = planTsxProject(directory, "views/Home.nif")
     check "import Button from \"../ui/actions/Button.tsx\";" in moved.tsx[moved.entry]
 
+  test "keeps compound extensions for components and top-level modules":
+    let directory = createTempDir("nifkit-tsx-extensions-", "")
+    defer: removeDir(directory)
+    for name in ["Counter", "Counter.test", "Counter.spec", "Counter.stories", "Counter.mobile"]:
+      let entry = name & ".nif"
+      let source = if name == "Counter":
+        "(tsx (div))"
+      else:
+        """(tsx (module "export const sample = <div />"))"""
+      writeFile(directory / entry, source)
+      let plan = planTsxProject(directory, entry)
+      check plan.entry == "src/" & name & ".tsx"
+      check plan.tsx.hasKey(plan.entry)
+
+  test "plans all import kinds from a top-level module with an explicit destination":
+    let directory = createTempDir("nifkit-tsx-test-module-", "")
+    defer: removeDir(directory)
+    writeFile(directory / "Counter.nif", "(tsx (button))")
+    writeFile(directory / "logic.nim", "discard\n")
+    writeFile(directory / "Counter.test.nif", r"""(.lang "tsx")
+(tsx
+  (output "tests/ui/Counter.spec.tsx")
+  (import (nif "./Counter.nif") (default Counter))
+  (import (nim "./logic.nim" (output "src/logic/counter.mjs")) (only nextCount as step))
+  (import "vitest" (only it expect))
+  (import "./helper.ts" (only helper))
+  (module "export const example = <Counter />"))""")
+    let plan = planTsxProject(directory, "Counter.test.nif")
+    check plan.entry == "tests/ui/Counter.spec.tsx"
+    check plan.tsx[plan.entry] == "import Counter from \"../../src/Counter.tsx\";\n" &
+      "import { nextCount as step } from \"../../src/logic/counter.mjs\";\n" &
+      "import { it, expect } from \"vitest\";\n" &
+      "import { helper } from \"./helper.ts\";\n\nexport const example = <Counter />"
+    check plan.tsx["src/Counter.tsx"].startsWith("export default function View()")
+    check plan.modules == @[
+      NimJsModule(path: expandFilename(directory / "logic.nim"), output: "src/logic/counter.mjs")]
+
   test "rejects other dialects, missing sources, escaped output paths and collisions":
     let directory = createTempDir("nifkit-tsx-errors-", "")
     defer: removeDir(directory)

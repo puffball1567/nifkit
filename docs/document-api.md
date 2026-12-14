@@ -174,8 +174,7 @@ the corresponding NIF or BIF parser.
 ### JavaScript imports in TSX
 
 Use `nifToTsxModule`, `bifToTsxModule`, or `renderTsxModule` for a TSX module.
-In the NIF tree, put import declarations before the component elements inside
-a `tsx` node.
+In the NIF tree, put import declarations first inside a `tsx` node.
 
 ```nif
 (.nif27)
@@ -200,6 +199,25 @@ before the JSX return. An `(expr "...")` in a child or attribute writes a
 JSX expression. Code uses standard NIF string escaping and follows the
 TypeScript grammar of the consuming build.
 
+### Top-level TSX code
+
+Use `(module "…")` as the last child of `(tsx …)` to emit TypeScript or JSX
+at the module's top level. Imports go before the single `module` string.
+Component elements and `setup` belong to the component form of `tsx`.
+
+```nif
+(.nif27)
+(.lang "tsx")
+(tsx
+  (import "./Counter.tsx" (default Counter))
+  (module "export const example = <Counter />"))
+```
+
+This emits the import and `export const example = <Counter />` directly.
+The module string uses ordinary NIF string escaping, so it survives NIF/BIF
+exchange. A build tool can lower editing syntax such as code fences to that
+string before parsing. The consuming TypeScript tool parses the code.
+
 ### TSX project imports
 
 `nifkit/tsx_project` provides `planTsxProject(projectRoot, entry)` for a
@@ -223,6 +241,12 @@ files under `src/` using their project-relative source paths. The result
 contains the rendered TSX by output path and the Nim source/output pairs
 for the build driver. A caller can pass a loader for editing syntax such as
 code fences lowered to ordinary NIF strings.
+
+Pass a top-level module as the project entry to resolve its NIF and Nim
+imports and collect its dependencies. Default output names replace only
+the final extension, so `Counter.test.nif` and `Counter.spec.nif` become
+`Counter.test.tsx` and `Counter.spec.tsx`. Use an `output` directive to
+choose a different destination.
 
 ### Nim logic in generated TSX
 
