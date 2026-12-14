@@ -23,7 +23,8 @@ suite "file-aware TSX conversion":
 
     let plan = planTsxProject(directory, "views/Home.nif")
     check plan.entry == "src/pages/Home.tsx"
-    check plan.modules == @[NimJsModule(path: directory / "logic.nim", output: "src/logic/handler.js")]
+    check plan.modules == @[
+      NimJsModule(path: expandFilename(directory / "logic.nim"), output: "src/logic/handler.js")]
     check "import Button from \"../ui/Button.tsx\";" in plan.tsx[plan.entry]
     check "import { handleClick as save } from \"../logic/handler.js\";" in plan.tsx[plan.entry]
     check "import { label } from \"../logic/handler.js\";" in plan.tsx["src/ui/Button.tsx"]
