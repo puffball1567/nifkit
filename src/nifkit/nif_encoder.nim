@@ -6,11 +6,12 @@ import ./line_info
 import ./private/[bif_tokens, bif_builder]
 
 type Encoder = object of TokenBuilder
-  input: string
+  input, moduleSuffix: string
 
 type BareAtom = object
   text: string
   escaped: seq[bool]
+  hasRawDot: bool
   rawInvalid: bool
 
 proc fail(message: string) {.noreturn.} =
@@ -22,23 +23,8 @@ proc skipSpace(e: var Encoder) =
     else: break
 
 proc isSymbolText(atom: BareAtom): bool =
-  let value = atom.text
-  let dot = value.find('.')
-  if dot <= 0:
-    return false
-  if not atom.escaped[0] and not isIdentStartByte(value[0]):
-    return false
-  var hasSeparator = false
-  for i, c in value:
-    if c == '.' and not atom.escaped[i]:
-      if i == 0:
-        return false
-      hasSeparator = true
-    elif atom.escaped[i] or isIdentCharByte(c):
-      discard
-    else:
-      return false
-  hasSeparator
+  atom.hasRawDot and not atom.rawInvalid and
+    (atom.escaped[0] or isIdentStartByte(atom.text[0]))
 
 proc isIdentText(atom: BareAtom): bool =
   let value = atom.text
@@ -100,12 +86,26 @@ proc bare(e: var Encoder): BareAtom =
       result.escaped.add true
     else:
       let c = e.input[e.pos]
-      if not (isIdentCharByte(c) or c == '.'):
+      if c == '.':
+        result.hasRawDot = true
+      elif not isIdentCharByte(c):
         result.rawInvalid = true
       result.text.add c
       result.escaped.add false
       inc e.pos
   if e.pos == start: fail("expected NIF atom")
+
+proc emitSymbol(e: var Encoder; kind: uint32; atom: BareAtom) =
+  if not isSymbolText(atom):
+    fail(if kind == KindSymbolDef: "invalid NIF symbol definition" else: "invalid NIF symbol")
+  if atom.text[^1] == '.' and not atom.escaped[^1]:
+    if e.moduleSuffix.len == 0:
+      raiseCodecError(nkeMalformedInput, "trailing-dot NIF symbol requires a module suffix", e.pos - 1)
+    if e.moduleSuffix.len > e.limits.maxStringBytes - atom.text.len:
+      raiseCodecError(nkeStringLimit, "NIF string exceeds configured limit", e.pos)
+    e.emitText(kind, atom.text & e.moduleSuffix, true)
+  else:
+    e.emitText(kind, atom.text, true)
 
 proc emitNumber(e: var Encoder; value: string) =
   var pos = 0
@@ -253,19 +253,15 @@ proc parseAtom(e: var Encoder; parent: LineInfo) =
   of ':':
     inc e.pos
     let sym = e.bare()
-    if sym.rawInvalid or not isSymbolText(sym):
-      fail("invalid NIF symbol definition")
-    e.emitText(KindSymbolDef, sym.text, true)
+    e.emitSymbol(KindSymbolDef, sym)
     discard e.attachSuffix(parent)
   else:
     let parsed = e.bare()
     let atom = parsed.text
     if not parsed.hasEscapedBytes and atom[0] in {'0'..'9', '-'}:
       e.emitNumber(atom)
-    elif atom.contains('.'):
-      if parsed.rawInvalid or not isSymbolText(parsed):
-        fail("invalid NIF symbol")
-      e.emitText(KindSymbol, atom, true)
+    elif parsed.hasRawDot:
+      e.emitSymbol(KindSymbol, parsed)
     else:
       if parsed.rawInvalid or not isIdentText(parsed):
         fail("invalid NIF identifier")
@@ -397,6 +393,8 @@ proc parseInto(e: var Encoder) =
   validLimits(e.limits)
   if e.input.len > e.limits.maxInputBytes:
     raiseCodecError(nkeInputTooLarge, "NIF input exceeds configured limit")
+  if '.' in e.moduleSuffix:
+    raiseCodecError(nkeMalformedInput, "NIF module suffix must be a single undotted name")
   var frames: seq[CompoundFrame]
   while true:
     e.skipSpace()
@@ -415,10 +413,12 @@ proc parseInto(e: var Encoder) =
       e.finishCompound(frames.pop())
     else: e.parseAtom(parent)
 
-proc parseNifTokens*(nifText: string; limits = defaultCodecLimits()): BifDocument =
+proc parseNifTokens*(nifText, moduleSuffix: string;
+                     limits = defaultCodecLimits()): BifDocument =
   ## Parses NIF directly into the existing low-level token representation.
+  ## The undotted module suffix expands symbols ending in an unescaped dot.
   ## For editable node access, use parseNif from nifkit/document.
-  var e = Encoder(input: nifText, limits: limits)
+  var e = Encoder(input: nifText, moduleSuffix: moduleSuffix, limits: limits)
   try:
     e.parseInto()
     e.doc.index = e.globalIndex(limits.maxIndexEntries)
@@ -428,17 +428,24 @@ proc parseNifTokens*(nifText: string; limits = defaultCodecLimits()): BifDocumen
   except CatchableError:
     raiseCodecError(nkeMalformedInput, getCurrentExceptionMsg(), e.pos)
 
-proc encodeNifToBif(nifText: string; limits: CodecLimits): string =
-  var e = Encoder(input: nifText, limits: limits)
+proc parseNifTokens*(nifText: string; limits = defaultCodecLimits()): BifDocument =
+  parseNifTokens(nifText, "", limits)
+
+proc encodeNifToBif(nifText, moduleSuffix: string; limits: CodecLimits): string =
+  var e = Encoder(input: nifText, moduleSuffix: moduleSuffix, limits: limits)
   e.parseInto()
   encodeBifDocument(e.doc, limits)
 
-proc nifToBif*(nifText: string; limits = defaultCodecLimits()): string =
+proc nifToBif*(nifText, moduleSuffix: string; limits = defaultCodecLimits()): string =
+  ## Converts NIF to BIF, expanding abbreviated global symbols with moduleSuffix.
   try:
-    result = encodeNifToBif(nifText, limits)
+    result = encodeNifToBif(nifText, moduleSuffix, limits)
     if result.len > limits.maxOutputBytes:
       raiseCodecError(nkeOutputTooLarge, "BIF output exceeds configured limit")
   except BifError:
     raise
   except CatchableError:
     fail(getCurrentExceptionMsg())
+
+proc nifToBif*(nifText: string; limits = defaultCodecLimits()): string =
+  nifToBif(nifText, "", limits)

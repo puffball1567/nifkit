@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-14
 
 - Add an opt-in `nifkit/document` API for editable, language-neutral NIF and BIF,
   including stable node handles, typed scalar access, root/child editing, parent lookup,
@@ -8,6 +8,12 @@
 - Add direct NIF token parsing, token-document rendering, and NIF validation
   without an intermediate serialized BIF payload. Preserve existing Nim APIs,
   typed profiles, and the C ABI for independently updated downstream users.
+- Export XML and TSX from NIF or BIF markup and JSON from NIF JSON trees.
+- Generate TSX components with imports, component-body TypeScript, and JSX
+  expressions. Resolve NIF and Nim source imports against their generated
+  output paths with `planTsxProject`.
+- Preserve escaped dots in identifiers and expand abbreviated global symbols
+  with `moduleSuffix`. Verify both cases against Nimony's `niftools`.
 - Use explicit work stacks for core text parsing and rendering and for tree
   operations. Enforce configured tree/container budgets, reject invalid edits
   and cycles, and regenerate BIF pools, jumps, and symbol indexes after edits.

@@ -1,4 +1,4 @@
-version       = "0.4.1"
+version       = "0.5.0"
 author        = "puffball1567"
 description   = "Spec-based NIF/BIF toolkit for multiple languages"
 license       = "MIT"
@@ -17,6 +17,12 @@ task test, "Run the NIF/BIF codec test suite":
   exec "nim c --nimcache:nimcache/test_typed_serializer -r tests/test_typed_serializer.nim"
   exec "nim c --nimcache:nimcache/test_typed_fuzz -r tests/test_typed_fuzz.nim"
   exec "nim c --nimcache:nimcache/test_document -r tests/test_document.nim"
+  exec "nim c --nimcache:nimcache/test_markup -o:nimcache/markup_tests -r tests/test_markup.nim"
+  exec "nim c --nimcache:nimcache/test_json_export -o:nimcache/json_export_tests -r tests/test_json_export.nim"
+  exec "nim c --nimcache:nimcache/test_tsx_project -o:nimcache/tsx_project_tests -r tests/test_tsx_project.nim"
+
+task testInterop, "Round-trip NIF/BIF with Nimony niftools":
+  exec "nim c --nimcache:nimcache/test_niftools -o:nimcache/niftools_interop -r tests/test_niftools.nim"
 
 task cabiContract, "Build and run the NIFKit C ABI contract":
   when defined(windows):
