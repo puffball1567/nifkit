@@ -105,3 +105,30 @@ suite "Nimony niftools interoperability":
     check exchanged.entry == original.entry
     check exchanged.tsx == original.tsx
     check exchanged.modules == original.modules
+
+  test "preserves TypeScript module bodies and output extensions":
+    const source = r"""(.nif27)
+(.lang "ts")
+(ts
+  (import (nif "./Counter.nif") (default Counter))
+  (module "export type CounterView = typeof Counter\n"))
+"""
+    let tool = referenceTool()
+    let scratch = createTempDir("nifkit-ts-interop-", "")
+    defer: removeDir(scratch)
+    let entry = "counter.types.nif"
+    let sourceFile = scratch / entry
+    let referenceBif = scratch / "reference.bif"
+    let renderedNif = scratch / "rendered.nif"
+    writeFile(sourceFile, source)
+    writeFile(scratch / "Counter.nif", "(tsx (button))")
+    let original = planTsxProject(scratch, entry)
+    require original.entry == "src/counter.types.ts"
+    check original.tsx[original.entry] ==
+      "import Counter from \"./Counter.tsx\";\n\nexport type CounterView = typeof Counter\n"
+    convert(tool, "nif2bif", sourceFile, referenceBif)
+    convert(tool, "bif2nif", referenceBif, renderedNif)
+    writeFile(sourceFile, readFile(renderedNif))
+    let exchanged = planTsxProject(scratch, entry)
+    check exchanged.entry == original.entry
+    check exchanged.tsx == original.tsx

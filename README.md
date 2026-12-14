@@ -8,7 +8,7 @@ payloads.
 
 - `nifToBif`: NIF text to BIF bytes
 - `bifToNif`: BIF bytes to canonical NIF text
-- `nifkit/markup`: XML and TSX export from NIF text, BIF bytes, or edited trees
+- `nifkit/markup`: XML, TS and TSX export from NIF text, BIF bytes, or edited trees
 - `nifkit/json_export`: JSON output from NIF JSON trees
 - `validateBif`: BIF validation without semantic interpretation
 - caller-supplied `CodecLimits` and structured `NifKitError` failures for untrusted input
@@ -89,7 +89,7 @@ RocheDB can use nifkit for NIF/BIF payload conversion, but nifkit itself is
 general-purpose and does not know about RocheDB rings, placement, or storage
 metadata.
 
-## XML and TSX export
+## XML, TS and TSX export
 
 ```nim
 import nifkit/markup
@@ -109,6 +109,11 @@ Use `nifToTsxModule(source)` to generate a component with
 A namespace import named `nim` can bring in functions built with `nim js`.
 See [TSX project imports](docs/document-api.md#tsx-project-imports) for
 file-relative Nim and NIF source references.
+
+Use `(.lang "ts")` with a `(ts (module "…"))` body for a TypeScript file.
+`nifToTsModule`, `bifToTsModule` and `renderTsModule` emit the module directly.
+The [project planner](docs/document-api.md#tsx-project-imports) can resolve
+imports between `.ts` and `.tsx` outputs.
 
 ## JSON export
 

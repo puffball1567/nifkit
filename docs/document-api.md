@@ -218,11 +218,29 @@ The module string uses ordinary NIF string escaping, so it survives NIF/BIF
 exchange. A build tool can lower editing syntax such as code fences to that
 string before parsing. The consuming TypeScript tool parses the code.
 
+### TypeScript modules
+
+Use a `ts` node for a plain TypeScript file. Its optional standalone
+`(.lang "ts")` declaration matches the node. The `ts` node preserves the
+module's kind through NIF/BIF exchange.
+
+```nif
+(.nif27)
+(.lang "ts")
+(ts
+  (import "./arithmetic.ts" (only add))
+  (module "export const answer: number = add\2820, 22\29"))
+```
+
+Use `nifToTsModule`, `bifToTsModule`, or `renderTsModule` to emit the imports
+and the top-level code string. TypeScript modules consist of imports followed
+by one `module` body. Use the `tsx` form for JSX.
+
 ### TSX project imports
 
 `nifkit/tsx_project` provides `planTsxProject(projectRoot, entry)` for a
-file-backed TSX module. It recognizes the `(tsx …)` body, with an optional
-standalone `(.lang "tsx")` header.
+file-backed TypeScript or TSX module. It recognizes `(ts …)` and `(tsx …)`
+bodies with optional matching standalone `.lang` headers.
 
 ```nif
 (.nif27)
@@ -238,9 +256,11 @@ Source references are relative to the template that declares them. Output
 paths are relative to the generated Web project. The resolver reads the
 imported NIF template's own `output` directive. Defaults place generated
 files under `src/` using their project-relative source paths. The result
-contains the rendered TSX by output path and the Nim source/output pairs
-for the build driver. A caller can pass a loader for editing syntax such as
-code fences lowered to ordinary NIF strings.
+contains the rendered TypeScript and TSX by output path in the existing
+`tsx` field, plus the Nim source/output pairs for the build driver. A caller
+can pass a loader for editing syntax such as code fences lowered to ordinary
+NIF strings. The default and explicit output extensions are `.ts` for `ts`
+and `.tsx` for `tsx`. Imports between these outputs use the target extension.
 
 Pass a top-level module as the project entry to resolve its NIF and Nim
 imports and collect its dependencies. Default output names replace only
