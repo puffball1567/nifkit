@@ -56,6 +56,48 @@ suite "NIF to BIF v5 encoder":
     check bifToNif(nifToBif(source)) ==
       "(call@1,1,file\\20name.nim escaped\\20ident thing.0.mod#has\\23hash# :def.0.mod)"
 
+  test "only unescaped dots select a symbol":
+    let source = r"(root field\2Ename \2E prefix\2E \2Ename.0)"
+    let bif = nifToBif(source)
+    let document = parseBif(bif)
+    check document.strings == @["field.name", "prefix."]
+    check document.syms == @[".name.0"]
+    check bifToNif(bif) == source
+    check nifToBif(bifToNif(bif)) == bif
+    expect BifError:
+      discard nifToBif(r":field\2Ename")
+
+  test "expands abbreviated global symbols before pooling and indexing":
+    let source = r"(defs :foo.0. . foo.0. foo.0.sample foo.0 other.1.Ikey. other.1.full foo.0\2E)"
+    let canonical = r"(defs :foo.0.sample . foo.0.sample foo.0.sample foo.0 other.1.Ikey.sample other.1.full foo.0\2E)"
+    let bif = nifToBif(source, moduleSuffix = "sample")
+    let document = parseBif(bif)
+    check document.syms == @["foo.0.sample", "foo.0", "other.1.Ikey.sample", "other.1.full", "foo.0."]
+    check document.index == @[(1'u64, 1'u64, 0'u64)]
+    check bifToNif(bif) == canonical
+    check nifToBif(canonical) == bif
+    check parseNifTokens(source, moduleSuffix = "sample") == document
+
+  test "requires a module suffix and applies limits to the expanded name":
+    for source in ["foo.0.", ":foo.0."]:
+      try:
+        discard nifToBif(source)
+        fail()
+      except NifKitError as error:
+        check error.kind == nkeMalformedInput
+        check error.offset == source.high
+    expect BifError:
+      discard nifToBif("foo.0.", moduleSuffix = "sample.nif")
+    var limits = defaultCodecLimits()
+    limits.maxStringBytes = "foo.0.sample".len
+    check nifToBif("foo.0.", moduleSuffix = "sample", limits = limits).len > 0
+    dec limits.maxStringBytes
+    try:
+      discard nifToBif("foo.0.", moduleSuffix = "sample", limits = limits)
+      fail()
+    except NifKitError as error:
+      check error.kind == nkeStringLimit
+
   test "parses adjacent empty nodes":
     check bifToNif(nifToBif("...")) == ".\n.\n."
 
