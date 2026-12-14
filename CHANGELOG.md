@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - Generate top-level TSX code with a `(module "…")` body. These modules use
   the same imports and output paths as component templates and keep compound
