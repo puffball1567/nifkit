@@ -109,6 +109,45 @@ suite "NIF markup export":
     expect NifKitError: discard nifToTsxModule(r"""(tsx (import "pkg" (only x as)) (p))""")
     expect NifKitError: discard nifToTsxModule(r"""(tsx (p) (setup "const x = 1"))""")
 
+  test "renders imports and top-level code without a component wrapper":
+    let source = r"""(.nif27)
+(.lang "tsx")
+(tsx
+  (import "vitest" (only describe it))
+  (import "\40testing-library/react" (only render))
+  (import "./Counter.tsx" (default Counter))
+  (module "describe\28\22Counter\22, \28\29 => \7B\n  it\28\22renders\22, \28\29 => render\28<Counter />\29\29\n\7D\29\n"))"""
+    let expected = "import { describe, it } from \"vitest\";\n" &
+      "import { render } from \"@testing-library/react\";\n" &
+      "import Counter from \"./Counter.tsx\";\n\n" &
+      "describe(\"Counter\", () => {\n  it(\"renders\", () => render(<Counter />))\n})\n"
+    check nifToTsxModule(source) == expected
+    check parseNif(source).renderTsxModule() == expected
+    check bifToTsxModule(nifToBif(source)) == expected
+    check nifToTsxModule("""(tsx (module "export const sample = <div />"))""") ==
+      "export const sample = <div />"
+    expect NifKitError: discard nifToTsx(source)
+
+  test "rejects invalid top-level TSX module bodies":
+    for source in ["""(tsx (module))""",
+                   """(tsx (module (call)))""",
+                   """(tsx (module "a" "b"))""",
+                   """(tsx (module "a") (module "b"))""",
+                   """(tsx (setup "a") (module "b"))""",
+                   """(tsx (p) (module "a"))""",
+                   """(tsx (module "a") (p))""",
+                   """(tsx (module "a") (import "pkg"))"""]:
+      expect NifKitError: discard nifToTsxModule(source)
+    let doc = parseNif("""(tsx (module "const example = 0"))""")
+    var limits = defaultCodecLimits()
+    limits.maxOutputBytes = "const example = 0".len - 1
+    expect NifKitError: discard doc.renderTsxModule(limits)
+    limits = defaultCodecLimits()
+    limits.maxStringBytes = "const example = 0".len - 1
+    expect NifKitError: discard doc.renderTsxModule(limits)
+    doc[0][0][0].text = "\xFF"
+    expect NifKitError: discard doc.renderTsxModule()
+
   test "rejects malformed imports and duplicate local names":
     for source in [r"""(tsx (import "" (default A)) (A))""",
                    r"""(tsx (import "pkg" (default A B)) (A))""",

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Generate top-level TSX code with a `(module "…")` body. These modules use
+  the same imports and output paths as component templates and keep compound
+  extensions such as `.test.tsx` and `.spec.tsx`.
+
 ## 0.5.0 - 2026-12-14
 
 - Add an opt-in `nifkit/document` API for editable, language-neutral NIF and BIF,

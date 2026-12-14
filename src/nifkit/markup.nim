@@ -315,6 +315,11 @@ proc markupRoots(document: NifDocument): seq[NifNode] =
       for index in 1 ..< root.len: result.add root[index]
     else: result.add root
 
+proc rawTsxCode(writer: MarkupWriter; code: string): string =
+  writer.checkString(code)
+  for _ in utf8Chars(code): discard
+  code
+
 proc renderMarkup(document: NifDocument; format: MarkupFormat; limits: CodecLimits;
                   asModule = false; nimModule = ""): string =
   validLimits(limits)
@@ -334,7 +339,8 @@ proc renderMarkup(document: NifDocument; format: MarkupFormat; limits: CodecLimi
     if asModule:
       writer.tsxModule = true
       roots.setLen(0)
-      for child in module:
+      for index in 0 ..< module.len:
+        let child = module[index]
         if child.isTag("import"):
           if roots.len != 0 or hasSetup: malformed("TSX imports must precede setup and elements")
           writer.appendImport(child, imports)
@@ -342,12 +348,20 @@ proc renderMarkup(document: NifDocument; format: MarkupFormat; limits: CodecLimi
           if roots.len != 0 or hasSetup or child.len != 1 or child[0].kind != nfString:
             malformed("expected one TSX setup string before the component elements")
           hasSetup = true
-          setup = child[0].text
-          writer.checkString(setup)
-          for _ in utf8Chars(setup): discard
+          setup = writer.rawTsxCode(child[0].text)
+        elif child.isTag("module"):
+          if hasSetup or roots.len != 0 or index != module.len - 1:
+            malformed("a TSX module body must follow imports and cannot include component nodes")
+          if child.len != 1 or child[0].kind != nfString:
+            malformed("expected (module \"code\") with one TSX string")
+          let code = writer.rawTsxCode(child[0].text)
+          if writer.output.len != 0 and code.len != 0: writer.add '\n'
+          writer.add code
+          return move(writer.output)
         else: roots.add child
-    elif module.len > 0 and (module[0].isTag("import") or module[0].isTag("setup")):
-      malformed("TSX imports and setup require a TSX module")
+    elif module.len > 0 and module[0].kind == nfCompound and
+        module[0].tag in ["import", "setup", "module"]:
+      malformed("TSX imports, setup and module bodies require a TSX module")
   if roots.len == 0: malformed("markup document requires at least one element")
   if format == mfXml and roots.len != 1: malformed("XML requires one root element")
   if asModule:
@@ -374,12 +388,12 @@ proc renderTsx*(document: NifDocument; limits = defaultCodecLimits()): string =
   renderMarkup(document, mfTsx, limits)
 
 proc renderTsxModule*(document: NifDocument; limits = defaultCodecLimits()): string =
-  ## Renders a default-exported JSX component with imports declared in NIF.
+  ## Renders a default-exported JSX component or a top-level TSX module body.
   renderMarkup(document, mfTsx, limits, asModule = true)
 
 proc renderTsxModule*(document: NifDocument; nimModule: string;
                       limits = defaultCodecLimits()): string =
-  ## Renders a default-exported JSX component that imports compiled Nim code.
+  ## Renders a TSX module that imports compiled Nim code.
   if nimModule.len == 0: malformed("expected a Nim JavaScript module specifier")
   renderMarkup(document, mfTsx, limits, asModule = true, nimModule = nimModule)
 

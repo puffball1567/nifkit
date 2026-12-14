@@ -1,6 +1,7 @@
-import std/[os, osproc, tempfiles, unittest]
+import std/[os, osproc, tables, tempfiles, unittest]
 import ../src/nifkit
 import ../src/nifkit/markup
+import ../src/nifkit/tsx_project
 
 proc referenceTool(): string =
   result = findExe(getEnv("NIFTOOLS", "niftools"))
@@ -75,3 +76,32 @@ suite "Nimony niftools interoperability":
     writeFile(kitBif, nifToBif(source))
     convert(tool, "bif2nif", kitBif, renderedNif)
     check nifToTsxModule(readFile(renderedNif)) == expected
+
+  test "round-trips a top-level TSX module with file-aware imports":
+    const source = r"""(.nif27)
+(.lang "tsx")
+(tsx
+  (import "vitest" (only expect))
+  (import (nif "./Counter.nif") (default Counter))
+  (import (nim "./logic.nim") (only nextCount))
+  (module "export const view = <Counter />\nexpect\28nextCount\280\29\29.toBe\281\29\n"))
+"""
+    let tool = referenceTool()
+    let scratch = createTempDir("nifkit-tsx-module-interop-", "")
+    defer: removeDir(scratch)
+    let entry = "Counter.test.nif"
+    let sourceFile = scratch / entry
+    let referenceBif = scratch / "reference.bif"
+    let renderedNif = scratch / "rendered.nif"
+    writeFile(sourceFile, source)
+    writeFile(scratch / "Counter.nif", "(tsx (button))")
+    writeFile(scratch / "logic.nim", "discard\n")
+    let original = planTsxProject(scratch, entry)
+
+    convert(tool, "nif2bif", sourceFile, referenceBif)
+    convert(tool, "bif2nif", referenceBif, renderedNif)
+    writeFile(sourceFile, readFile(renderedNif))
+    let exchanged = planTsxProject(scratch, entry)
+    check exchanged.entry == original.entry
+    check exchanged.tsx == original.tsx
+    check exchanged.modules == original.modules
