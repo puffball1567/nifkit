@@ -148,6 +148,37 @@ suite "NIF markup export":
     doc[0][0][0].text = "\xFF"
     expect NifKitError: discard doc.renderTsxModule()
 
+  test "renders plain TypeScript modules from NIF and BIF":
+    let source = r"""(.nif27)
+(.lang "ts")
+(ts
+  (import "\40acme/math" (only sum as total))
+  (module "export const answer: number = total\2820, 22\29\n"))"""
+    let expected = "import { sum as total } from \"@acme/math\";\n\n" &
+      "export const answer: number = total(20, 22)\n"
+    check nifToTsModule(source) == expected
+    check parseNif(source).renderTsModule() == expected
+    check bifToTsModule(nifToBif(source)) == expected
+    check nifToTsModule("""(ts (module "export type Count = number"))""") ==
+      "export type Count = number"
+    expect NifKitError: discard nifToTsxModule(source)
+
+  test "rejects invalid TypeScript module structure":
+    for source in ["""(.lang "tsx") (ts (module "code"))""",
+                   """(tsx (module "code"))""",
+                   """(ts)""",
+                   """(ts (import "pkg"))""",
+                   """(ts (module))""",
+                   """(ts (module (call)))""",
+                   """(ts (setup "code") (module "other"))""",
+                   """(ts (module "code") (import "pkg"))""",
+                   """(ts (module "code") (module "other"))"""]:
+      expect NifKitError: discard nifToTsModule(source)
+    let doc = parseNif(r"""(ts (module "export \7B\7D"))""")
+    var limits = defaultCodecLimits()
+    limits.maxOutputBytes = "export {}".len - 1
+    expect NifKitError: discard doc.renderTsModule(limits)
+
   test "rejects malformed imports and duplicate local names":
     for source in [r"""(tsx (import "" (default A)) (A))""",
                    r"""(tsx (import "pkg" (default A B)) (A))""",

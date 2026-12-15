@@ -71,6 +71,43 @@ suite "file-aware TSX conversion":
     check plan.modules == @[
       NimJsModule(path: expandFilename(directory / "logic.nim"), output: "src/logic/counter.mjs")]
 
+  test "plans TypeScript and TSX import graphs with output-specific extensions":
+    let directory = createTempDir("nifkit-ts-mixed-project-", "")
+    defer: removeDir(directory)
+    writeFile(directory / "logic.nim", "discard\n")
+    writeFile(directory / "Counter.nif", """(.lang "tsx")
+(tsx (import (nif "./counter.logic.nif") (only count)) (p (expr "count")))""")
+    let helper = directory / "counter.logic.nif"
+    writeFile(helper, r"""(.lang "ts")
+(ts
+  (import (nim "./logic.nim") (only initialCount as initial))
+  (module "export const count: number = initial\28\29"))""")
+    let first = planTsxProject(directory, "Counter.nif")
+    check first.entry == "src/Counter.tsx"
+    check "import { count } from \"./counter.logic.ts\";" in first.tsx[first.entry]
+    check first.tsx["src/counter.logic.ts"] ==
+      "import { initialCount as initial } from \"./logic.js\";\n\nexport const count: number = initial()"
+    check first.modules == @[
+      NimJsModule(path: expandFilename(directory / "logic.nim"), output: "src/logic.js")]
+
+    writeFile(helper, readFile(helper).replace("(ts\n", "(ts\n  (output \"shared/state/counter.ts\")\n"))
+    let moved = planTsxProject(directory, "Counter.nif")
+    check "import { count } from \"../shared/state/counter.ts\";" in moved.tsx[moved.entry]
+    let helperEntry = planTsxProject(directory, "counter.logic.nif")
+    check helperEntry.entry == "shared/state/counter.ts"
+    check "from \"../../src/logic.js\";" in helperEntry.tsx[helperEntry.entry]
+
+  test "rejects language and output-extension mismatches":
+    let directory = createTempDir("nifkit-ts-mismatch-", "")
+    defer: removeDir(directory)
+    for input in ["""(.lang "ts") (tsx (p))""",
+                  """(.lang "tsx") (ts (module "export const sample = 1"))""",
+                  """(.lang "ts") (.lang "tsx") (ts (module ""))""",
+                  """(ts (output "src/sample.tsx") (module ""))""",
+                  """(tsx (output "src/sample.ts") (p))"""]:
+      writeFile(directory / "sample.nif", input)
+      expect ValueError: discard planTsxProject(directory, "sample.nif")
+
   test "rejects other dialects, missing sources, escaped output paths and collisions":
     let directory = createTempDir("nifkit-tsx-errors-", "")
     defer: removeDir(directory)
