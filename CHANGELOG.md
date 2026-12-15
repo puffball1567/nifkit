@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.2
+
+- Generate plain TypeScript modules from `(ts …)`, with optional
+  `(.lang "ts")` metadata and an ordinary NIF string for the module body.
+- Resolve imports across TypeScript, TSX, and Nim sources with the existing
+  project planner. It returns both `.ts` and `.tsx` artifacts and preserves
+  compound output names.
+
 ## 0.5.1
 
 - Generate top-level TSX code with a `(module "…")` body. These modules use

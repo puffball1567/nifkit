@@ -1,4 +1,4 @@
-version       = "0.5.1"
+version       = "0.5.2"
 author        = "puffball1567"
 description   = "Spec-based NIF/BIF toolkit for multiple languages"
 license       = "MIT"

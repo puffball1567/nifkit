@@ -1,4 +1,4 @@
-## File-aware TSX import resolution. This module returns artifacts and Nim build inputs.
+## File-aware TypeScript and TSX import resolution.
 import std/[os, strutils, tables]
 import ./[codec_limits, document, markup]
 
@@ -15,6 +15,7 @@ type
     tree: NifDocument
   TsxProject* = object
     entry*: string
+    ## Generated TypeScript and TSX, keyed by output path.
     tsx*: OrderedTable[string, string]
     modules*: seq[NimJsModule]
   Planner = object
@@ -78,18 +79,24 @@ proc importPath(fromOutput, toOutput: string): string =
 
 proc moduleNode(tree: NifDocument): NifNode =
   var found = false
+  var language: string
   for root in tree:
-    if root.isTag("tsx"):
-      if found: invalid("expected one tsx module per file")
+    if root.kind == nfCompound and root.tag in ["ts", "tsx"]:
+      if found: invalid("expected one ts or tsx module per file")
       result = root
       found = true
     elif root.isTag(".lang"):
-      if root.len != 1 or root[0].kind != nfString or root[0].text != "tsx":
-        invalid("expected a standalone (.lang \"tsx\") declaration")
+      if root.len != 1 or root[0].kind != nfString or root[0].text notin ["ts", "tsx"]:
+        invalid("expected a standalone (.lang \"ts\") or (.lang \"tsx\") declaration")
+      if language.len != 0 and language != root[0].text:
+        invalid("conflicting TypeScript language declarations")
+      language = root[0].text
     elif not (root.kind == nfCompound and root.tag in
         [".nif27", ".index", ".indexat", ".vendor", ".platform", ".config"]):
-      invalid("expected a top-level tsx module")
-  if not found: invalid("expected a top-level tsx module")
+      invalid("expected a top-level ts or tsx module")
+  if not found: invalid("expected a top-level ts or tsx module")
+  if language.len != 0 and language != result.tag:
+    invalid("the .lang declaration must match the " & result.tag & " node")
 
 proc planView(planner: var Planner; source: string): string =
   if source in planner.views: return planner.views[source].output
@@ -97,12 +104,13 @@ proc planView(planner: var Planner; source: string): string =
   let parsed = planner.load(source)
   for root in parsed: tree.add tree.cloneSubtree(root)
   let node = moduleNode(tree)
-  result = sourceOutput(planner.root, source, ".tsx")
+  let extension = "." & node.tag
+  result = sourceOutput(planner.root, source, extension)
   var outputSeen = false
   for index in countdown(node.len - 1, 0):
     if node[index].isTag("output"):
       if outputSeen: invalid("duplicate output directive: " & source)
-      result = outputDirective(node[index], [".tsx"])
+      result = outputDirective(node[index], [extension])
       discard node.remove(index)
       outputSeen = true
   planner.claim(result, source)
@@ -137,7 +145,7 @@ proc planView(planner: var Planner; source: string): string =
     else: invalid("expected a nif or nim source in " & source)
 
 proc planTsxProject*(root, entry: string; load: TsxDocumentLoader): TsxProject =
-  ## Resolves typed imports relative to each source file and renders in-memory TSX artifacts.
+  ## Resolves typed imports and renders TypeScript and TSX artifacts in memory.
   var planner = Planner(root: expandFilename(root), load: load)
   let path = inputPath(planner.root, planner.root, entry, ".nif")
   result.entry = planner.planView(path)
@@ -149,7 +157,10 @@ proc planTsxProject*(root, entry: string; load: TsxDocumentLoader): TsxProject =
     let destination = planner.nimOutputs[reference.source]
     reference.node[0] = reference.tree.newString(importPath(reference.fromOutput, destination))
   for _, view in planner.views:
-    result.tsx[view.output] = view.tree.renderTsxModule()
+    result.tsx[view.output] = if view.output.endsWith(".ts"):
+      view.tree.renderTsModule()
+    else:
+      view.tree.renderTsxModule()
 
 proc planTsxProject*(root, entry: string): TsxProject =
   ## Reads standard NIF source files. A caller may supply a loader for editing syntax.

@@ -303,15 +303,14 @@ proc renderElement(writer: var MarkupWriter; root: NifNode) =
         writer.openElement(child, frames)
       else: writer.appendValue(child)
 
-proc markupRoots(document: NifDocument): seq[NifNode] =
+proc markupRoots(document: NifDocument; languages: openArray[string]): seq[NifNode] =
   for root in document:
     if root.kind != nfCompound: malformed("markup document requires element roots")
     case root.tag
     of ".nif27", ".indexat", ".index", ".vendor", ".platform", ".config": discard
     of ".lang":
-      if root.len == 0 or root[0].kind != nfString or
-          root[0].text notin ["html", "xml", "jsx", "tsx"]:
-        malformed("expected a markup language in the NIF .lang directive")
+      if root.len == 0 or root[0].kind != nfString or root[0].text notin languages:
+        malformed("expected a .lang declaration for " & languages.join(", "))
       for index in 1 ..< root.len: result.add root[index]
     else: result.add root
 
@@ -320,10 +319,17 @@ proc rawTsxCode(writer: MarkupWriter; code: string): string =
   for _ in utf8Chars(code): discard
   code
 
+proc appendModuleBody(writer: var MarkupWriter; body: NifNode) =
+  if body.len != 1 or body[0].kind != nfString:
+    malformed("expected (module \"code\") with one TypeScript string")
+  let code = writer.rawTsxCode(body[0].text)
+  if writer.output.len != 0 and code.len != 0: writer.add '\n'
+  writer.add code
+
 proc renderMarkup(document: NifDocument; format: MarkupFormat; limits: CodecLimits;
                   asModule = false; nimModule = ""): string =
   validLimits(limits)
-  var roots = markupRoots(document)
+  var roots = markupRoots(document, ["html", "xml", "jsx", "tsx"])
   var writer = MarkupWriter(format: format, limits: limits, nimBindings: nimModule.len > 0)
   var imports: HashSet[string]
   var setup: string
@@ -352,11 +358,7 @@ proc renderMarkup(document: NifDocument; format: MarkupFormat; limits: CodecLimi
         elif child.isTag("module"):
           if hasSetup or roots.len != 0 or index != module.len - 1:
             malformed("a TSX module body must follow imports and cannot include component nodes")
-          if child.len != 1 or child[0].kind != nfString:
-            malformed("expected (module \"code\") with one TSX string")
-          let code = writer.rawTsxCode(child[0].text)
-          if writer.output.len != 0 and code.len != 0: writer.add '\n'
-          writer.add code
+          writer.appendModuleBody(child)
           return move(writer.output)
         else: roots.add child
     elif module.len > 0 and module[0].kind == nfCompound and
@@ -397,6 +399,24 @@ proc renderTsxModule*(document: NifDocument; nimModule: string;
   if nimModule.len == 0: malformed("expected a Nim JavaScript module specifier")
   renderMarkup(document, mfTsx, limits, asModule = true, nimModule = nimModule)
 
+proc renderTsModule*(document: NifDocument; limits = defaultCodecLimits()): string =
+  ## Renders a TypeScript module with imports followed by a top-level code string.
+  validLimits(limits)
+  let roots = markupRoots(document, ["ts"])
+  if roots.len != 1 or not roots[0].isTag("ts"):
+    malformed("expected one top-level ts node")
+  let module = roots[0]
+  if module.len == 0 or not module[module.len - 1].isTag("module"):
+    malformed("expected a TypeScript module body after imports")
+  var writer = MarkupWriter(format: mfTsx, limits: limits)
+  var imports: HashSet[string]
+  for index in 0 ..< module.len - 1:
+    if not module[index].isTag("import"):
+      malformed("only imports may precede a TypeScript module body")
+    writer.appendImport(module[index], imports)
+  writer.appendModuleBody(module[module.len - 1])
+  move(writer.output)
+
 proc nifToXml*(source: string; limits = defaultCodecLimits()): string =
   renderXml(parseNif(source, limits), limits)
 
@@ -409,6 +429,9 @@ proc nifToTsxModule*(source: string; limits = defaultCodecLimits()): string =
 proc nifToTsxModule*(source, nimModule: string; limits = defaultCodecLimits()): string =
   renderTsxModule(parseNif(source, limits), nimModule, limits)
 
+proc nifToTsModule*(source: string; limits = defaultCodecLimits()): string =
+  renderTsModule(parseNif(source, limits), limits)
+
 proc bifToXml*(source: string; limits = defaultCodecLimits()): string =
   renderXml(parseBifTree(source, limits), limits)
 
@@ -420,3 +443,6 @@ proc bifToTsxModule*(source: string; limits = defaultCodecLimits()): string =
 
 proc bifToTsxModule*(source, nimModule: string; limits = defaultCodecLimits()): string =
   renderTsxModule(parseBifTree(source, limits), nimModule, limits)
+
+proc bifToTsModule*(source: string; limits = defaultCodecLimits()): string =
+  renderTsModule(parseBifTree(source, limits), limits)
